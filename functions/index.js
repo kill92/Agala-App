@@ -220,13 +220,18 @@ async function handleReadList(req, deps, onProgress) {
   const hints = Array.isArray(data.hints) ? data.hints.map(String).slice(0, 150) : [];
   const apiKey = d.apiKey || GEMINI_KEY.value();
   const t0 = Date.now();
+  const tm = {};
+  const prog = function (ev) { if (ev.ph === 'think' && !tm.th) tm.th = Date.now(); if (ev.ph === 'write' && !tm.wr) tm.wr = Date.now(); if (onProgress) onProgress(ev); };
   if (onProgress) onProgress({ ph: 'start' });
   try {
     const r = await ocr.readList({
-      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map, onProgress: onProgress,
+      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map, onProgress: prog,
       models: process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL].concat(ocr.DEFAULT_MODELS) : ocr.DEFAULT_MODELS
     });
-    return { items: r.items, model: r.model, ms: Date.now() - t0 };
+    const sec = function (t) { return t ? Math.round((t - t0) / 100) / 10 : null; };
+    const timing = { first: sec(tm.th || tm.wr), write: sec(tm.wr), total: Math.round((Date.now() - t0) / 100) / 10 };
+    logger.info('readList ok', r.model, JSON.stringify(timing), 'items', r.items.length);
+    return { items: r.items, model: r.model, ms: Date.now() - t0, timing: timing };
   } catch (e) {
     logger.warn('readList failed', e.kind, e.status, e.message);
     if (e.kind === 'quota') throw new HttpsError('resource-exhausted', 'quota');
