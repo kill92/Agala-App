@@ -225,7 +225,7 @@ async function handleReadList(req, deps, onProgress) {
   if (onProgress) onProgress({ ph: 'start' });
   try {
     const r = await ocr.readList({
-      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map, onProgress: prog,
+      fetch: d.fetch, apiKey: apiKey, think: (data.think === 'low' || data.think === 'minimal') ? data.think : (process.env.OCR_THINK || 'default'), image: image, mime: mime, hints: hints, map: map, onProgress: prog,
       models: process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL].concat(ocr.DEFAULT_MODELS) : ocr.DEFAULT_MODELS
     });
     const sec = function (t) { return t ? Math.round((t - t0) / 100) / 10 : null; };

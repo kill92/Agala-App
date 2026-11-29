@@ -217,28 +217,23 @@ async function discoverModels(fetchFn, apiKey) {
  * מחזיר { items, model }
  */
 /**
- * קריאה בדיוק מלא (בלי לקצר חשיבה): אם הניסיון הראשון איטי או נכשל, משגרים ניסיון זהה שני במקביל
- * והראשון שמסיים בהצלחה מנצח. כך נחתכים "זנבות" איטיים בלי לפגוע בדיוק.
+ * קריאה אחת בדיוק מלא (בלי לקצר חשיבה). שגיאה זמנית או ניתוק (אין שום סימן חיים מהמודל) -> ניסיון חוזר אחד.
+ * לא משגרים ניסיונות במקביל: שני ניסיונות יחד רק מעמיסים על המכסה החינמית ומאטים את שניהם.
  */
-function hedgedCall(fetchFn, opts, model, body) {
-  const hedgeMs = opts.hedgeMs == null ? 45000 : opts.hedgeMs;
-  const tmo = opts.timeoutMs || 60000;          // בסטרימינג: זמן מקסימלי בלי שום סימן חיים
-  return new Promise(function (resolve, reject) {
-    let launched = 0, pending = 0, done = false, timer = null, lastErr = null, seen = 0;
-    const onEv = opts.onProgress ? function (ev) { seen++; opts.onProgress(ev); } : null;
-    function finish(fn, v) { if (done) return; done = true; if (timer) clearTimeout(timer); fn(v); }
-    function launch() {
-      if (done || launched >= 2) return;
-      launched++; pending++;
-      callModel(fetchFn, opts.apiKey, model, body, tmo, onEv).then(function (t) { finish(resolve, t); }, function (e) {
-        pending--; lastErr = e;
-        if (e.kind === 'key' || e.kind === 'quota' || e.kind === 'nomodel' || e.kind === 'badparam') return finish(reject, e);
-        if (pending === 0) { if (launched < 2) launch(); else finish(reject, lastErr); }
-      });
+async function callWithRetry(fetchFn, opts, model, body) {
+  const idleMs = opts.timeoutMs || 90000;         // זמן מקסימלי בלי שום סימן חיים מהמודל
+  const deadline = Date.now() + (opts.budgetMs || 215000);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const left = deadline - Date.now();
+    if (attempt > 0 && left < 20000) break;
+    try { return await callModel(fetchFn, opts.apiKey, model, body, Math.min(idleMs, left), opts.onProgress || null); }
+    catch (e) {
+      lastErr = e;
+      if (e.kind === 'key' || e.kind === 'quota' || e.kind === 'nomodel' || e.kind === 'badparam' || e.kind === 'parse') throw e;
     }
-    launch();
-    timer = setTimeout(function () { if (!seen) launch(); }, hedgeMs);
-  });
+  }
+  throw lastErr;
 }
 
 async function readList(opts) {
@@ -258,7 +253,7 @@ async function readList(opts) {
       for (;;) {
         const gc = Object.assign({}, body.generationConfig);
         if (variants[vi]) gc.thinkingConfig = variants[vi];
-        try { text = await hedgedCall(fetchFn, opts, model, Object.assign({}, body, { generationConfig: gc })); break; }
+        try { text = await callWithRetry(fetchFn, opts, model, Object.assign({}, body, { generationConfig: gc })); break; }
         catch (e) {
           if (e.kind === 'badparam' && vi < variants.length - 1) { vi++; continue; }
           if (e.kind === 'empty' && emptyTry < 1) { emptyTry++; continue; }
