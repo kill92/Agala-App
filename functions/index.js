@@ -236,7 +236,7 @@ async function handleReadList(req, deps, onProgress) {
     logger.warn('readList failed', e.kind, e.status, e.message);
     if (e.kind === 'quota') throw new HttpsError('resource-exhausted', 'quota');
     if (e.kind === 'key') throw new HttpsError('failed-precondition', 'key');
-    throw new HttpsError('unavailable', e.kind || 'upstream');
+    throw new HttpsError('unavailable', (e.kind || 'upstream') + (e.status ? ':' + e.status : '') + (e.kind === 'upstream' && e.message ? ':' + String(e.message).replace(/\s+/g, ' ').slice(0, 80) : ''));
   }
 }
 
