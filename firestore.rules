@@ -71,6 +71,12 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // תיבת תוצאות של קריאת תמונה: נכתבת רק ע"י הענן, נקראת ע"י חברי המשפחה
+      match /ocrjobs/{rid} {
+        allow read: if isMember(fid);
+        allow write: if false;
+      }
+
       // הרשימה האישית של ליעד – נגישה רק למכשירי "ליעד"
       match /private/{doc} {
         allow read: if isLiad(fid) && doc == 'liad';

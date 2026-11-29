@@ -221,6 +221,21 @@ async function handleReadList(req, deps, onProgress) {
   const apiKey = d.apiKey || GEMINI_KEY.value();
   const t0 = Date.now();
   const tm = {};
+  // תיבת תוצאות: התוצאה נשמרת ב-Firestore, כך שהאפליקציה יכולה לאסוף אותה גם אם החיבור נותק באמצע
+  const rid = /^[a-z0-9]{8,40}$/.test(String(data.rid || '')) ? String(data.rid) : null;
+  const jref = rid ? fdb.doc('families/' + fid + '/ocrjobs/' + rid) : null;
+  const jobSet = async function (obj) { if (!jref) return; try { await jref.set(Object.assign({ at: Date.now() }, obj)); } catch (e) { logger.warn('job write failed', e && e.message); } };
+  if (jref) {
+    try {
+      if (fdb.collection) {
+        const old = await fdb.collection('families/' + fid + '/ocrjobs').where('at', '<', Date.now() - 6 * 3600 * 1000).limit(20).get();
+        await Promise.all(old.docs.map(function (x) { return x.ref.delete(); }));
+      }
+    } catch (e) {}
+    await jobSet({ st: 'run' });
+  }
+  logger.info('readList start', 'bytes', image.length, 'think', data.think || 'default', 'stream', !!onProgress);
+  const beat = onProgress ? setInterval(function () { try { onProgress({ ph: 'ping' }); } catch (e) {} }, 8000) : null;
   const prog = function (ev) { if (ev.ph === 'think' && !tm.th) tm.th = Date.now(); if (ev.ph === 'write' && !tm.wr) tm.wr = Date.now(); if (onProgress) onProgress(ev); };
   if (onProgress) onProgress({ ph: 'start' });
   try {
@@ -231,12 +246,19 @@ async function handleReadList(req, deps, onProgress) {
     const sec = function (t) { return t ? Math.round((t - t0) / 100) / 10 : null; };
     const timing = { first: sec(tm.th || tm.wr), write: sec(tm.wr), total: Math.round((Date.now() - t0) / 100) / 10 };
     logger.info('readList ok', r.model, JSON.stringify(timing), 'items', r.items.length);
-    return { items: r.items, model: r.model, ms: Date.now() - t0, timing: timing };
+    const out = { items: r.items, model: r.model, ms: Date.now() - t0, timing: timing };
+    await jobSet({ st: 'done', result: out });
+    return out;
   } catch (e) {
     logger.warn('readList failed', e.kind, e.status, e.message);
-    if (e.kind === 'quota') throw new HttpsError('resource-exhausted', 'quota');
-    if (e.kind === 'key') throw new HttpsError('failed-precondition', 'key');
-    throw new HttpsError('unavailable', (e.kind || 'upstream') + (e.status ? ':' + e.status : '') + (e.kind === 'upstream' && e.message ? ':' + String(e.message).replace(/\s+/g, ' ').slice(0, 80) : ''));
+    let he;
+    if (e.kind === 'quota') he = new HttpsError('resource-exhausted', 'quota');
+    else if (e.kind === 'key') he = new HttpsError('failed-precondition', 'key');
+    else he = new HttpsError('unavailable', (e.kind || 'upstream') + (e.status ? ':' + e.status : '') + (e.kind === 'upstream' && e.message ? ':' + String(e.message).replace(/\s+/g, ' ').slice(0, 80) : ''));
+    await jobSet({ st: 'error', status: String(he.code || '').toUpperCase().replace(/-/g, '_'), msg: he.message });
+    throw he;
+  } finally {
+    if (beat) clearInterval(beat);
   }
 }
 
