@@ -16,7 +16,7 @@ if (!fs.existsSync(path.join(root, 'platforms', 'android'))) {
 }
 // Firebase: רק מודול ההודעות (הליבה מותקנת אוטומטית). החבילה הכללית cordova-plugin-firebasex נכשלת בהתקנה ולכן לא בשימוש.
 if (!fs.existsSync(path.join(root, 'plugins', 'cordova-plugin-firebasex-messaging'))) {
-  if (!run(cdv + ' plugin add cordova-plugin-firebasex-messaging --variable ANDROID_ICON_ACCENT=#12805C')) process.exit(1);
+  if (!run(cdv + ' plugin add cordova-plugin-firebasex-messaging --variable ANDROID_ICON_ACCENT=#6B9BFF')) process.exit(1);
 }
 // הפלאגין שלנו תמיד מותקן מחדש מהמקור, כדי ששינויי קוד נייטיב (למשל הכתבה רציפה) ייכנסו ל-APK
 if (fs.existsSync(path.join(root, 'plugins', 'cordova-plugin-agala-native'))) {

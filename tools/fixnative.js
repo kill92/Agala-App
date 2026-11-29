@@ -16,7 +16,7 @@ const drop = /^cordova-plugin-firebasex(-(inappmessaging|analytics|crashlytics|p
 });
 p.cordova = p.cordova || {}; p.cordova.plugins = p.cordova.plugins || {};
 Object.keys(p.cordova.plugins).forEach(function (n) { if (drop.test(n)) delete p.cordova.plugins[n]; });
-p.cordova.plugins['cordova-plugin-firebasex-messaging'] = { ANDROID_ICON_ACCENT: '#12805C' };
+p.cordova.plugins['cordova-plugin-firebasex-messaging'] = { ANDROID_ICON_ACCENT: '#6B9BFF' };
 p.cordova.plugins['cordova-plugin-agala-native'] = {};
 p.devDependencies = p.devDependencies || {};
 p.devDependencies['cordova-plugin-firebasex-messaging'] = p.devDependencies['cordova-plugin-firebasex-messaging'] || '^2.0.3';

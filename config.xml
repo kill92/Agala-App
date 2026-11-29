@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<widget id="com.liad.agala" version="1.3.0" android-versionCode="4"
+<widget id="com.liad.agala" version="1.4.0" android-versionCode="5"
         xmlns="http://www.w3.org/ns/widgets"
         xmlns:cdv="http://cordova.apache.org/ns/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android">
@@ -16,7 +16,7 @@
   <preference name="Hostname" value="localhost" />
   <preference name="Orientation" value="portrait" />
   <preference name="DisallowOverscroll" value="true" />
-  <preference name="AndroidWindowSplashScreenBackground" value="#12805C" />
+  <preference name="AndroidWindowSplashScreenBackground" value="#161B2E" />
   <preference name="AndroidWindowSplashScreenAnimatedIcon" value="res/splash.png" />
 
   <platform name="android">
