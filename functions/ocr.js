@@ -26,42 +26,57 @@ function buildPrompt(hints, map) {
   const known = (hints || []).filter(Boolean).slice(0, 150);
   const abbr = Object.keys(map || {}).slice(0, 60).map(function (k) { return k + ' = ' + map[k]; });
   return [
-    'זו תמונה של רשימת קניות בכתב יד בעברית (בעט, כתב קטן). קרא אותה במדויק והחזר JSON בלבד.',
-    'כללים:',
-    '- כל שורה היא מוצר אחד, לפעמים עם כמות. הכמות יכולה להופיע לפני או אחרי השם. אם בשורה כמה מוצרים, פצל אותם.',
-    '- יש לפעמים שתי עמודות. קרא קודם את העמודה הימנית מלמעלה למטה, ואחריה את השמאלית.',
-    '- התעלם משורות שנמחקו בקו, מסימוני תבליט, מכותרות ומציורים.',
-    '- name: כתוב את שם המוצר כפי שהוא כתוב, בלי לתקן או להרחיב קיצורים. ',
-    '- qty: מספר. "חצי" או 1/2 הוא 0.5, "קילו וחצי" הוא 1.5. אם לא נכתבה כמות, השמט את qty.',
-    '- unit: "kg" ל-ק"ג/קג/קילו, "g" לגרם/גר/גר\'/ג, "unit" ליח\'/יחידות/אריזות, ו-"none" אם לא נכתבה יחידה. אל תנחש יחידה שלא כתובה.',
-    '- produce: true אם זה פרי או ירק טרי, אחרת false.',
-    '- unsure: true אם אינך בטוח במילה או במספר (עדיין תן את הניחוש הטוב ביותר). עדיף לסמן unsure מאשר לטעות בשקט.',
-    '- אל תמציא מוצרים שלא כתובים בתמונה.',
+    'זו תמונה של רשימת קניות בכתב יד בעברית (בעט, כתב קטן). קרא אותה במדויק.',
+    'פורמט התשובה: שורה אחת לכל מוצר, בלי כותרות ובלי הסברים: שם|כמות|יחידה|?',
+    '- תמיד ארבעה שדות מופרדים ב-| (שדה ריק נשאר ריק, למשל: אורז פרסי|||).',
+    '- שם: כפי שכתוב, בלי לתקן או להרחיב קיצורים.',
+    '- כמות: מספר בלבד (חצי = 0.5, קילו וחצי = 1.5). אם לא נכתבה כמות, השאר ריק.',
+    '- יחידה: k ל-ק"ג/קג/קילו, g לגרם/גר/גר\'/ג, u ליח\'/יחידות/אריזות. אם לא נכתבה יחידה, השאר ריק. אל תנחש יחידה שלא כתובה.',
+    '- שדה אחרון: ? אם אינך בטוח במילה או במספר (עדיין כתוב את הניחוש הטוב ביותר), אחרת ריק. עדיף לסמן ? מאשר לטעות בשקט.',
+    '- כל שורה בדף היא מוצר אחד, לפעמים עם כמות לפני או אחרי השם. אם בשורה כמה מוצרים, פצל אותם.',
+    '- יש לפעמים שתי עמודות: קרא קודם את העמודה הימנית מלמעלה למטה, ואחריה את השמאלית.',
+    '- התעלם משורות שנמחקו בקו, מסימוני תבליט, מכותרות ומציורים. אל תמציא מוצרים שלא כתובים.',
+    '- אם אין בתמונה מוצרים, כתוב רק: אין',
     known.length ? '- מוצרים מוכרים (אם מילה כתובה דומה מאוד לאחד מהם, השתמש בכתיב שלו): ' + known.join(', ') : '',
     abbr.length ? '- קיצורים של הכותבת (להבנה בלבד, אל תחליף אותם): ' + abbr.join('; ') : ''
   ].filter(Boolean).join('\n');
 }
 
-const SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    items: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          name: { type: 'STRING' },
-          qty: { type: 'NUMBER' },
-          unit: { type: 'STRING', enum: ['unit', 'kg', 'g', 'none'] },
-          produce: { type: 'BOOLEAN' },
-          unsure: { type: 'BOOLEAN' }
-        },
-        required: ['name']
-      }
-    }
-  },
-  required: ['items']
-};
+// פירות וירקות טריים: כשלא נכתבה יחידה, ברירת המחדל לאלה היא ק"ג
+const PRODUCE = ['עגבני', 'מלפפונ', 'גזר', 'בצל', 'שום', 'חציל', 'פלפל', 'כרוב', 'ברוקולי', 'חסה', 'תפו"א', 'תפוא', 'תפוח', 'תפוז', 'קלמנטינ', 'לימון', 'אשכולית', 'בננ', 'אפרסק', 'נקטרינ', 'שזיף', 'ענב', 'אבטיח', 'מלון', 'אגס', 'תות', 'קישוא', 'דלעת', 'סלק', 'כרפס', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'תרד', 'צנון', 'צנונית', 'פטריות', 'אבוקדו', 'מנגו', 'רימון', 'תמר', 'קולרבי', 'לפת', 'בטטה', 'פומלה', 'קיווי', 'דובדבן', 'משמש', 'אפרסמון', 'גמבה', 'תירס', 'ארטישוק'];
+function isProduce(name) {
+  const n = String(name || '').replace(/["'׳״]/g, '');
+  if (/מיץ|שימור|משומר|ממרח|רסק|חמוצ|קפוא|טחינ|יבש|חלב|גבינ|שוקולד|עוג|חטיף|תבלין|אבקת|קרם|סלט\b/.test(n)) return false;
+  const toks = n.split(/\s+/).filter(Boolean);
+  return PRODUCE.some(function (w) {
+    w = w.replace(/["'׳״]/g, '');
+    return toks.some(function (t) { return w.length >= 4 ? t.indexOf(w) === 0 : (t === w || t === w + 'ים' || t === w + 'ות'); });
+  });
+}
+
+/** פורמט שורות: שם|כמות|יחידה|? -> מערך פריטים גולמיים (אותו מבנה שהיה ב-JSON) */
+function parseLines(text) {
+  let t = String(text || '').trim();
+  const fence = t.match(/```[a-z]*\s*([\s\S]*?)```/i);
+  if (fence) t = fence[1].trim();
+  if (/^אין\.?$/.test(t)) return [];
+  const out = [];
+  let any = false;
+  t.split(/\r?\n/).forEach(function (line) {
+    line = line.replace(/^[\s\-*•·\d]+[.)]?\s+(?=\S)/, function (m) { return /^\s*\d+\s*$/.test(m) ? m : ''; });
+    if (line.indexOf('|') < 0) return;
+    any = true;
+    const f = line.split('|').map(function (x) { return x.trim(); });
+    let name = f[0].replace(/^[\-*•·]+\s*/, '').replace(/\[\?\]/g, '').trim();
+    if (!name || /^שם$/.test(name)) return;
+    const qn = parseFloat(String(f[1] || '').replace(',', '.'));
+    const u = String(f[2] || '').toLowerCase().replace(/["'׳״.\s]/g, '');
+    const unit = /^(k|kg|קג|קילו)$/.test(u) ? 'kg' : /^(g|גר|גרם|ג)$/.test(u) ? 'g' : /^(u|unit|יח|יחידות|יחידה)$/.test(u) ? 'unit' : 'none';
+    out.push({ name: name, qty: isFinite(qn) && qn > 0 ? qn : undefined, unit: unit, produce: isProduce(name), unsure: f[3] === '?' || /\[\?\]/.test(f[0]) });
+  });
+  if (!any && t) throw errOf('parse', 502, 'bad format');
+  return out;
+}
 
 function extractJson(text) {
   let t = String(text || '').trim();
@@ -149,7 +164,7 @@ async function readList(opts) {
   const fetchFn = opts.fetch || fetch;
   const body = {
     contents: [{ role: 'user', parts: [{ text: buildPrompt(opts.hints, Object.assign({}, SEED_MAP, opts.map || {})) }, { inline_data: { mime_type: opts.mime || 'image/jpeg', data: opts.image } }] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
+    generationConfig: { temperature: 0 }
   };
   let models = (opts.models && opts.models.length ? opts.models : DEFAULT_MODELS).slice();
   let tried = {}, lastErr = null, discovered = false;
@@ -165,9 +180,7 @@ async function readList(opts) {
         try { text = await callModel(fetchFn, opts.apiKey, model, Object.assign({}, body, { generationConfig: gc })); break; }
         catch (e) { if (e.kind === 'badparam' && vi < variants.length - 1) { vi++; continue; } throw e; }
       }
-      let parsed;
-      try { parsed = extractJson(text); } catch (e) { throw errOf('parse', 502, 'bad json'); }
-      return { items: normalize(parsed.items, opts.map), model: model };
+      return { items: normalize(parseLines(text), opts.map), model: model };
     } catch (e) {
       lastErr = e;
       if (e.kind === 'key') throw e;                       // מפתח לא תקין: אין טעם לנסות מודל אחר
@@ -180,4 +193,4 @@ async function readList(opts) {
   throw lastErr || errOf('upstream', 502, 'no model');
 }
 
-module.exports = { normKey, cleanName, buildPrompt, normalize, readList, extractJson, SEED_MAP, DEFAULT_MODELS, SCHEMA };
+module.exports = { normKey, cleanName, buildPrompt, normalize, readList, extractJson, parseLines, isProduce, SEED_MAP, DEFAULT_MODELS };
