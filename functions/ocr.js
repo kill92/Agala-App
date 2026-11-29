@@ -123,12 +123,23 @@ const THINK_MODES = {
   'minimal': [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null]
 };
 
-async function callModel(fetchFn, apiKey, model, body) {
-  const res = await fetchFn(API + 'models/' + model + ':generateContent', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body)
-  });
+async function callModel(fetchFn, apiKey, model, body, timeoutMs) {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac && timeoutMs ? setTimeout(function () { ac.abort(); }, timeoutMs) : null;
+  let res;
+  try {
+    res = await fetchFn(API + 'models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body),
+      signal: ac ? ac.signal : undefined
+    });
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    if (e && (e.name === 'AbortError' || ac && ac.signal.aborted)) throw errOf('timeout', 504, 'model timeout');
+    throw errOf('upstream', 502, String(e && e.message || e));
+  }
+  if (timer) clearTimeout(timer);
   if (!res.ok) {
     let t = ''; try { t = await res.text(); } catch (e) {}
     if (res.status === 429) throw errOf('quota', 429, t.slice(0, 300));
@@ -160,6 +171,30 @@ async function discoverModels(fetchFn, apiKey) {
  * קורא תמונה. opts: { fetch, apiKey, models, image (base64), mime, hints, map }
  * מחזיר { items, model }
  */
+/**
+ * קריאה בדיוק מלא (בלי לקצר חשיבה): אם הניסיון הראשון איטי או נכשל, משגרים ניסיון זהה שני במקביל
+ * והראשון שמסיים בהצלחה מנצח. כך נחתכים "זנבות" איטיים בלי לפגוע בדיוק.
+ */
+function hedgedCall(fetchFn, opts, model, body) {
+  const hedgeMs = opts.hedgeMs == null ? 40000 : opts.hedgeMs;
+  const tmo = opts.timeoutMs || 110000;
+  return new Promise(function (resolve, reject) {
+    let launched = 0, pending = 0, done = false, timer = null, lastErr = null;
+    function finish(fn, v) { if (done) return; done = true; if (timer) clearTimeout(timer); fn(v); }
+    function launch() {
+      if (done || launched >= 2) return;
+      launched++; pending++;
+      callModel(fetchFn, opts.apiKey, model, body, tmo).then(function (t) { finish(resolve, t); }, function (e) {
+        pending--; lastErr = e;
+        if (e.kind === 'key' || e.kind === 'quota' || e.kind === 'nomodel' || e.kind === 'badparam') return finish(reject, e);
+        if (pending === 0) { if (launched < 2) launch(); else finish(reject, lastErr); }
+      });
+    }
+    launch();
+    timer = setTimeout(launch, hedgeMs);
+  });
+}
+
 async function readList(opts) {
   const fetchFn = opts.fetch || fetch;
   const body = {
@@ -172,13 +207,17 @@ async function readList(opts) {
     const model = models[i];
     if (tried[model]) continue; tried[model] = true;
     try {
-      let text, vi = 0;
+      let text, vi = 0, emptyTry = 0;
       const variants = THINK_MODES[opts.think] || THINK_MODES['default'];
       for (;;) {
         const gc = Object.assign({}, body.generationConfig);
         if (variants[vi]) gc.thinkingConfig = variants[vi];
-        try { text = await callModel(fetchFn, opts.apiKey, model, Object.assign({}, body, { generationConfig: gc })); break; }
-        catch (e) { if (e.kind === 'badparam' && vi < variants.length - 1) { vi++; continue; } throw e; }
+        try { text = await hedgedCall(fetchFn, opts, model, Object.assign({}, body, { generationConfig: gc })); break; }
+        catch (e) {
+          if (e.kind === 'badparam' && vi < variants.length - 1) { vi++; continue; }
+          if (e.kind === 'empty' && emptyTry < 1) { emptyTry++; continue; }
+          throw e;
+        }
       }
       return { items: normalize(parseLines(text), opts.map), model: model };
     } catch (e) {

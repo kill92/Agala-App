@@ -234,6 +234,6 @@ async function handleReadList(req, deps) {
   }
 }
 
-exports.readList = onCall({ secrets: [GEMINI_KEY], timeoutSeconds: 90, memory: '512MiB', maxInstances: 3 }, (req) => handleReadList(req));
+exports.readList = onCall({ secrets: [GEMINI_KEY], timeoutSeconds: 240, memory: '512MiB', maxInstances: 3 }, (req) => handleReadList(req));
 
 exports._test = { handleReadList,  tzParts, shouldRemind, summarize, runReminders, runWeeklyReset, push, handleMemberTest };
