@@ -99,6 +99,15 @@ function normalize(rawItems, map) {
 
 function errOf(kind, status, msg) { const e = new Error(msg || kind); e.kind = kind; e.status = status; return e; }
 
+// קריאת טקסט מתמונה לא צריכה "חשיבה" ארוכה: מכבים/מצמצמים אותה כדי לקצר את זמן התגובה.
+// אם המודל לא מכיר את ההגדרה (שגיאה 400), מנסים צורה אחרת, ובסוף בלי הגדרה.
+// ברירת המחדל: בלי הגבלת חשיבה (הכי מדויק). 'low' / 'minimal' מזרזים, ויש לאמת מול רשימות אמיתיות שלא אובד אף מוצר.
+const THINK_MODES = {
+  'default': [null],
+  'low': [{ thinkingLevel: 'low' }, { thinkingBudget: 1024 }, null],
+  'minimal': [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null]
+};
+
 async function callModel(fetchFn, apiKey, model, body) {
   const res = await fetchFn(API + 'models/' + model + ':generateContent', {
     method: 'POST',
@@ -108,6 +117,7 @@ async function callModel(fetchFn, apiKey, model, body) {
   if (!res.ok) {
     let t = ''; try { t = await res.text(); } catch (e) {}
     if (res.status === 429) throw errOf('quota', 429, t.slice(0, 300));
+    if (res.status === 400 && /thinking/i.test(t)) throw errOf('badparam', 400, t.slice(0, 300));
     if (res.status === 404 || res.status === 400 && /not found|not supported/i.test(t)) throw errOf('nomodel', res.status, t.slice(0, 300));
     if (res.status === 403 || res.status === 401) throw errOf('key', res.status, t.slice(0, 300));
     throw errOf('upstream', res.status, t.slice(0, 300));
@@ -147,7 +157,14 @@ async function readList(opts) {
     const model = models[i];
     if (tried[model]) continue; tried[model] = true;
     try {
-      const text = await callModel(fetchFn, opts.apiKey, model, body);
+      let text, vi = 0;
+      const variants = THINK_MODES[opts.think] || THINK_MODES['default'];
+      for (;;) {
+        const gc = Object.assign({}, body.generationConfig);
+        if (variants[vi]) gc.thinkingConfig = variants[vi];
+        try { text = await callModel(fetchFn, opts.apiKey, model, Object.assign({}, body, { generationConfig: gc })); break; }
+        catch (e) { if (e.kind === 'badparam' && vi < variants.length - 1) { vi++; continue; } throw e; }
+      }
       let parsed;
       try { parsed = extractJson(text); } catch (e) { throw errOf('parse', 502, 'bad json'); }
       return { items: normalize(parsed.items, opts.map), model: model };

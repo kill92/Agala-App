@@ -219,12 +219,13 @@ async function handleReadList(req, deps) {
   const map = ds.exists ? (ds.data().map || {}) : {};
   const hints = Array.isArray(data.hints) ? data.hints.map(String).slice(0, 150) : [];
   const apiKey = d.apiKey || GEMINI_KEY.value();
+  const t0 = Date.now();
   try {
     const r = await ocr.readList({
-      fetch: d.fetch, apiKey: apiKey, image: image, mime: mime, hints: hints, map: map,
+      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map,
       models: process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL].concat(ocr.DEFAULT_MODELS) : ocr.DEFAULT_MODELS
     });
-    return { items: r.items, model: r.model };
+    return { items: r.items, model: r.model, ms: Date.now() - t0 };
   } catch (e) {
     logger.warn('readList failed', e.kind, e.status, e.message);
     if (e.kind === 'quota') throw new HttpsError('resource-exhausted', 'quota');
