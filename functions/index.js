@@ -193,7 +193,7 @@ const GEMINI_KEY = defineSecret('GEMINI_API_KEY');
 const OCR_DAILY_LIMIT = 40;          // קריאות ביום למשפחה
 const OCR_MAX_B64 = 6 * 1024 * 1024; // ~4.5MB תמונה
 
-async function handleReadList(req, deps) {
+async function handleReadList(req, deps, onProgress) {
   const d = deps || {};
   const fdb = d.db || db;
   if (!req.auth) throw new HttpsError('unauthenticated', 'auth');
@@ -220,9 +220,10 @@ async function handleReadList(req, deps) {
   const hints = Array.isArray(data.hints) ? data.hints.map(String).slice(0, 150) : [];
   const apiKey = d.apiKey || GEMINI_KEY.value();
   const t0 = Date.now();
+  if (onProgress) onProgress({ ph: 'start' });
   try {
     const r = await ocr.readList({
-      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map,
+      fetch: d.fetch, apiKey: apiKey, think: process.env.OCR_THINK || 'default', image: image, mime: mime, hints: hints, map: map, onProgress: onProgress,
       models: process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL].concat(ocr.DEFAULT_MODELS) : ocr.DEFAULT_MODELS
     });
     return { items: r.items, model: r.model, ms: Date.now() - t0 };
@@ -234,6 +235,6 @@ async function handleReadList(req, deps) {
   }
 }
 
-exports.readList = onCall({ secrets: [GEMINI_KEY], timeoutSeconds: 240, memory: '512MiB', maxInstances: 3 }, (req) => handleReadList(req));
+exports.readList = onCall({ secrets: [GEMINI_KEY], timeoutSeconds: 240, memory: '512MiB', maxInstances: 3 }, (req, res) => handleReadList(req, null, req.acceptsStreaming && res ? function (ev) { try { res.sendChunk(ev); } catch (e) {} } : null));
 
 exports._test = { handleReadList,  tzParts, shouldRemind, summarize, runReminders, runWeeklyReset, push, handleMemberTest };

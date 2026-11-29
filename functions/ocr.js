@@ -27,7 +27,7 @@ function buildPrompt(hints, map) {
   const abbr = Object.keys(map || {}).slice(0, 60).map(function (k) { return k + ' = ' + map[k]; });
   return [
     'זו תמונה של רשימת קניות בכתב יד בעברית (בעט, כתב קטן). קרא אותה במדויק.',
-    'פורמט התשובה: שורה אחת לכל מוצר, בלי כותרות ובלי הסברים: שם|כמות|יחידה|?',
+    'פורמט התשובה: שורה ראשונה #N כש-N הוא מספר המוצרים הכולל בדף (למשל #12), ואחריה שורה אחת לכל מוצר, בלי כותרות ובלי הסברים: שם|כמות|יחידה|?',
     '- תמיד ארבעה שדות מופרדים ב-| (שדה ריק נשאר ריק, למשל: אורז פרסי|||).',
     '- שם: כפי שכתוב, בלי לתקן או להרחיב קיצורים.',
     '- כמות: מספר בלבד (חצי = 0.5, קילו וחצי = 1.5). אם לא נכתבה כמות, השאר ריק.',
@@ -59,7 +59,7 @@ function parseLines(text) {
   let t = String(text || '').trim();
   const fence = t.match(/```[a-z]*\s*([\s\S]*?)```/i);
   if (fence) t = fence[1].trim();
-  if (/^אין\.?$/.test(t)) return [];
+  if (/^(#\d+\s*)?אין\.?$/.test(t)) return [];
   const out = [];
   let any = false;
   t.split(/\r?\n/).forEach(function (line) {
@@ -118,39 +118,84 @@ function errOf(kind, status, msg) { const e = new Error(msg || kind); e.kind = k
 // אם המודל לא מכיר את ההגדרה (שגיאה 400), מנסים צורה אחרת, ובסוף בלי הגדרה.
 // ברירת המחדל: בלי הגבלת חשיבה (הכי מדויק). 'low' / 'minimal' מזרזים, ויש לאמת מול רשימות אמיתיות שלא אובד אף מוצר.
 const THINK_MODES = {
-  'default': [null],
+  'default': [{ includeThoughts: true }, null],
   'low': [{ thinkingLevel: 'low' }, { thinkingBudget: 1024 }, null],
   'minimal': [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null]
 };
 
-async function callModel(fetchFn, apiKey, model, body, timeoutMs) {
+async function callModel(fetchFn, apiKey, model, body, timeoutMs, onEvent) {
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ac && timeoutMs ? setTimeout(function () { ac.abort(); }, timeoutMs) : null;
+  let timer = null;
+  function arm() { if (timer) clearTimeout(timer); if (ac && timeoutMs) timer = setTimeout(function () { ac.abort(); }, timeoutMs); }
+  function disarm() { if (timer) clearTimeout(timer); timer = null; }
+  const stream = typeof onEvent === 'function';
   let res;
+  arm();
   try {
-    res = await fetchFn(API + 'models/' + model + ':generateContent', {
+    res = await fetchFn(API + 'models/' + model + (stream ? ':streamGenerateContent?alt=sse' : ':generateContent'), {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(body),
       signal: ac ? ac.signal : undefined
     });
   } catch (e) {
-    if (timer) clearTimeout(timer);
+    disarm();
     if (e && (e.name === 'AbortError' || ac && ac.signal.aborted)) throw errOf('timeout', 504, 'model timeout');
     throw errOf('upstream', 502, String(e && e.message || e));
   }
-  if (timer) clearTimeout(timer);
   if (!res.ok) {
+    disarm();
     let t = ''; try { t = await res.text(); } catch (e) {}
     if (res.status === 429) throw errOf('quota', 429, t.slice(0, 300));
-    if (res.status === 400 && /thinking/i.test(t)) throw errOf('badparam', 400, t.slice(0, 300));
+    if (res.status === 400 && /thinking|thought/i.test(t)) throw errOf('badparam', 400, t.slice(0, 300));
     if (res.status === 404 || res.status === 400 && /not found|not supported/i.test(t)) throw errOf('nomodel', res.status, t.slice(0, 300));
     if (res.status === 403 || res.status === 401) throw errOf('key', res.status, t.slice(0, 300));
     throw errOf('upstream', res.status, t.slice(0, 300));
   }
-  const j = await res.json();
-  const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-  const text = parts.map(function (p) { return p.text || ''; }).join('');
+  let text = '', thoughtChars = 0;
+  function takeParts(j) {
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    parts.forEach(function (p) {
+      if (!p.text) return;
+      if (p.thought) { thoughtChars += p.text.length; if (stream) onEvent({ ph: 'think', chars: thoughtChars }); }
+      else {
+        text += p.text;
+        if (stream) {
+          const lines = text.split('\n'); lines.pop();
+          const m = text.match(/^\s*#\s*(\d+)/);
+          onEvent({ ph: 'write', done: lines.filter(function (l) { return l.indexOf('|') >= 0; }).length, total: m ? +m[1] : null });
+        }
+      }
+    });
+  }
+  try {
+    if (stream && res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) break;
+        arm();
+        buf += dec.decode(r.value, { stream: true }).replace(/\r\n/g, '\n');
+        let k;
+        while ((k = buf.indexOf('\n\n')) >= 0) {
+          const ev = buf.slice(0, k); buf = buf.slice(k + 2);
+          ev.split('\n').forEach(function (ln) {
+            if (ln.indexOf('data:') !== 0) return;
+            try { takeParts(JSON.parse(ln.slice(5).trim())); } catch (x) {}
+          });
+        }
+      }
+      if (buf.indexOf('data:') >= 0) buf.split('\n').forEach(function (ln) { if (ln.indexOf('data:') === 0) { try { takeParts(JSON.parse(ln.slice(5).trim())); } catch (x) {} } });
+    } else {
+      takeParts(await res.json());
+    }
+  } catch (e) {
+    disarm();
+    if (e && (e.name === 'AbortError' || ac && ac.signal.aborted)) throw errOf('timeout', 504, 'stream idle timeout');
+    throw errOf('upstream', 502, String(e && e.message || e));
+  }
+  disarm();
   if (!text) throw errOf('empty', 502, 'empty response');
   return text;
 }
@@ -176,22 +221,23 @@ async function discoverModels(fetchFn, apiKey) {
  * והראשון שמסיים בהצלחה מנצח. כך נחתכים "זנבות" איטיים בלי לפגוע בדיוק.
  */
 function hedgedCall(fetchFn, opts, model, body) {
-  const hedgeMs = opts.hedgeMs == null ? 40000 : opts.hedgeMs;
-  const tmo = opts.timeoutMs || 110000;
+  const hedgeMs = opts.hedgeMs == null ? 45000 : opts.hedgeMs;
+  const tmo = opts.timeoutMs || 60000;          // בסטרימינג: זמן מקסימלי בלי שום סימן חיים
   return new Promise(function (resolve, reject) {
-    let launched = 0, pending = 0, done = false, timer = null, lastErr = null;
+    let launched = 0, pending = 0, done = false, timer = null, lastErr = null, seen = 0;
+    const onEv = opts.onProgress ? function (ev) { seen++; opts.onProgress(ev); } : null;
     function finish(fn, v) { if (done) return; done = true; if (timer) clearTimeout(timer); fn(v); }
     function launch() {
       if (done || launched >= 2) return;
       launched++; pending++;
-      callModel(fetchFn, opts.apiKey, model, body, tmo).then(function (t) { finish(resolve, t); }, function (e) {
+      callModel(fetchFn, opts.apiKey, model, body, tmo, onEv).then(function (t) { finish(resolve, t); }, function (e) {
         pending--; lastErr = e;
         if (e.kind === 'key' || e.kind === 'quota' || e.kind === 'nomodel' || e.kind === 'badparam') return finish(reject, e);
         if (pending === 0) { if (launched < 2) launch(); else finish(reject, lastErr); }
       });
     }
     launch();
-    timer = setTimeout(launch, hedgeMs);
+    timer = setTimeout(function () { if (!seen) launch(); }, hedgeMs);
   });
 }
 
