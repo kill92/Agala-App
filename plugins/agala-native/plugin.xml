@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android"
-        id="cordova-plugin-agala-native" version="1.2.0">
+        id="cordova-plugin-agala-native" version="1.3.0">
   <name>AgalaNative</name>
   <description>גיבוי יומי מקומי, הכתבה בקול והרשאות לאפליקציית עגלה</description>
 
@@ -56,8 +56,11 @@
     <source-file src="src/android/BootReceiver.java" target-dir="src/com/liad/agala"/>
     <source-file src="src/android/LiveSpeech.java" target-dir="src/com/liad/agala"/>
     <source-file src="src/android/PhotoUtil.java" target-dir="src/com/liad/agala"/>
+    <source-file src="src/android/DocScan.java" target-dir="src/com/liad/agala"/>
     <resource-file src="res/xml/agala_paths.xml" target="res/xml/agala_paths.xml"/>
     <framework src="androidx.exifinterface:exifinterface:1.3.7"/>
+    <framework src="com.google.android.gms:play-services-mlkit-document-scanner:16.0.0"/>
+    <framework src="com.google.android.gms:play-services-tasks:18.2.0"/>
     <source-file src="src/android/AgalaNative.java" target-dir="src/com/liad/agala"/>
   </platform>
 </plugin>

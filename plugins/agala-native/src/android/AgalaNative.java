@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -30,6 +31,7 @@ public class AgalaNative extends CordovaPlugin {
     private String audioLang = "he-IL";
     private static final int REQ_PHOTO = 7423;
     private static final int REQ_GALLERY = 7424;
+    private static final int REQ_SCAN = 7425;
     private CallbackContext photoCb;
     private File photoFile;
     private LiveSpeech live;
@@ -157,21 +159,17 @@ public class AgalaNative extends CordovaPlugin {
         }
 
         if ("takePhoto".equals(action)) {
-            try {
-                File dir = new File(ctx.getCacheDir(), "agala-photo");
-                if (!dir.exists()) dir.mkdirs();
-                photoFile = new File(dir, "capture.jpg");
-                if (photoFile.exists()) photoFile.delete();
-                Uri uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".agalaprovider", photoFile);
-                Intent it = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-                it.putExtra(MediaStore.EXTRA_OUTPUT, uri);
-                it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                photoCb = cb;
-                cordova.startActivityForResult(this, it, REQ_PHOTO);
-            } catch (Exception e) {
-                photoCb = null;
-                cb.error("unavailable");
-            }
+            photoCb = cb;
+            final Context fctx = ctx;
+            // סורק מסמכים (זיהוי וחיתוך אוטומטי); אם לא זמין, המצלמה הרגילה
+            DocScan.start(cordova.getActivity(), new DocScan.Launcher() {
+                public void launch(IntentSender sender) throws Exception {
+                    cordova.setActivityResultCallback(AgalaNative.this);
+                    cordova.getActivity().startIntentSenderForResult(sender, REQ_SCAN, null, 0, 0, 0);
+                }
+            }, new Runnable() {
+                public void run() { startCamera(fctx); }
+            });
             return true;
         }
 
@@ -254,6 +252,24 @@ public class AgalaNative extends CordovaPlugin {
         }
     }
 
+    private void startCamera(Context ctx) {
+        CallbackContext cb = photoCb;
+        try {
+            File dir = new File(ctx.getCacheDir(), "agala-photo");
+            if (!dir.exists()) dir.mkdirs();
+            photoFile = new File(dir, "capture.jpg");
+            if (photoFile.exists()) photoFile.delete();
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".agalaprovider", photoFile);
+            Intent it = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            it.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            cordova.startActivityForResult(this, it, REQ_PHOTO);
+        } catch (Exception e) {
+            photoCb = null;
+            if (cb != null) cb.error("unavailable");
+        }
+    }
+
     @Override
     public void onPause(boolean multitasking) {
         if (live != null) {
@@ -269,18 +285,19 @@ public class AgalaNative extends CordovaPlugin {
 
     @Override
     public void onActivityResult(int requestCode, int resultCode, final Intent data) {
-        if (requestCode == REQ_PHOTO || requestCode == REQ_GALLERY) {
+        if (requestCode == REQ_PHOTO || requestCode == REQ_GALLERY || requestCode == REQ_SCAN) {
             final CallbackContext cb = photoCb;
             photoCb = null;
             if (cb == null) return;
             if (resultCode != Activity.RESULT_OK) { cb.error("cancelled"); return; }
             final boolean cam = requestCode == REQ_PHOTO;
+            final boolean scan = requestCode == REQ_SCAN;
             final File f = photoFile;
             final Context ctx = cordova.getActivity().getApplicationContext();
             cordova.getThreadPool().execute(new Runnable() {
                 public void run() {
                     try {
-                        Uri src = cam ? Uri.fromFile(f) : (data == null ? null : data.getData());
+                        Uri src = cam ? Uri.fromFile(f) : (scan ? DocScan.firstPage(data) : (data == null ? null : data.getData()));
                         if (src == null) { cb.error("nodata"); return; }
                         cb.success(PhotoUtil.toBase64(ctx, src, 1800, 85));
                         if (cam && f != null) f.delete();
