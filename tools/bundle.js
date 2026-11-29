@@ -10,7 +10,12 @@ function build(opts) {
   const vp = path.join(root, 'src', 'version.json');
   const v = JSON.parse(rd('src/version.json'));
   if (bump) { v.version += 1; fs.writeFileSync(vp, JSON.stringify(v, null, 2) + '\n'); }
-  const bundle = { version: v.version, minApi: v.minApi, css: rd('src/app.css'), html: rd('src/app.html'), js: rd('src/app.js') };
+  // הקטנה והסתרת שמות: הקוד בחבילה (ב-APK ובעדכונים) אינו קריא ואינו נוח להעתקה.
+  // אם esbuild חסר (לא הותקן npm install) – נעצור ולא נפרסם קוד קריא בטעות.
+  let esbuild;
+  try { esbuild = require('esbuild'); } catch (e) { throw new Error('חסר esbuild. הרץ: npm install'); }
+  const min = (code, loader) => esbuild.transformSync(code, { loader: loader, minify: true, target: 'chrome90', legalComments: 'none' }).code;
+  const bundle = { version: v.version, minApi: v.minApi, css: min(rd('src/app.css'), 'css'), html: rd('src/app.html'), js: min(rd('src/app.js'), 'js') };
   const text = JSON.stringify(bundle);
   fs.mkdirSync(path.join(root, 'www', 'app'), { recursive: true });
   fs.writeFileSync(path.join(root, 'www', 'app', 'bundle.json'), text, 'utf8');

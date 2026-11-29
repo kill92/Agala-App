@@ -60,6 +60,17 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+
+      // מילון קיצורים שנלמד מתיקוני אמא (תמונת רשימה -> שם מוצר). usage נכתב רק ע"י הענן
+      match /ocr/{doc} {
+        allow read: if isMember(fid);
+        allow create, update: if isMember(fid)
+          && doc == 'dict'
+          && request.resource.data.keys().hasOnly(['map'])
+          && request.resource.data.map.size() <= 300;
+        allow delete: if false;
+      }
+
       // הרשימה האישית של ליעד – נגישה רק למכשירי "ליעד"
       match /private/{doc} {
         allow read: if isLiad(fid) && doc == 'liad';

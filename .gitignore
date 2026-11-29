@@ -10,3 +10,6 @@ build.json
 *.apk
 .firebaserc
 functions/node_modules/
+
+# קוד הממשק הקריא נשאר רק במחשב שלך. ב-GitHub עולה רק החבילה המוקטנת (update/)
+src/

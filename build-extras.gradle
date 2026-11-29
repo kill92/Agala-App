@@ -1,0 +1,8 @@
+// האפליקציה לא ניתנת לניפוי שגיאות מרחוק (chrome://inspect) – גם ב-build רגיל
+android {
+    buildTypes {
+        debug {
+            debuggable false
+        }
+    }
+}

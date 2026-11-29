@@ -19,6 +19,9 @@ module.exports = {
   },
   stopListening: function () { return call('stopListening'); },
   cancelListening: function () { return call('cancelListening'); },
+  /* צילום / בחירת תמונה: מחזיר JPEG ב-base64 (מוקטן ומיושר). שגיאה 'cancelled' אם בוטל */
+  takePhoto: function () { return call('takePhoto'); },
+  pickPhoto: function () { return call('pickPhoto'); },
   isSpeechAvailable: function () { return call('isSpeechAvailable'); },
   openNotificationSettings: function () { return call('openNotificationSettings'); },
   openExactAlarmSettings: function () { return call('openExactAlarmSettings'); },

@@ -7,7 +7,10 @@
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
+const ocr = require('./ocr');
 const admin = require('firebase-admin');
 
 admin.initializeApp();
@@ -184,4 +187,52 @@ exports.weeklyReminders = onSchedule({ schedule: 'every 15 minutes', timeZone: T
   logger.info('scheduled run', { reminders: n, resets: r });
 });
 
-exports._test = { tzParts, shouldRemind, summarize, runReminders, runWeeklyReset, push, handleMemberTest };
+
+/* ---------- קריאת רשימה בכתב יד מתמונה (Gemini) ---------- */
+const GEMINI_KEY = defineSecret('GEMINI_API_KEY');
+const OCR_DAILY_LIMIT = 40;          // קריאות ביום למשפחה
+const OCR_MAX_B64 = 6 * 1024 * 1024; // ~4.5MB תמונה
+
+async function handleReadList(req, deps) {
+  const d = deps || {};
+  const fdb = d.db || db;
+  if (!req.auth) throw new HttpsError('unauthenticated', 'auth');
+  const data = req.data || {};
+  const fid = String(data.code || '');
+  if (!/^[0-9]{8}$/.test(fid)) throw new HttpsError('invalid-argument', 'code');
+  const mem = await fdb.doc('families/' + fid + '/members/' + req.auth.uid).get();
+  if (!mem.exists) throw new HttpsError('permission-denied', 'member');
+  const image = String(data.image || '');
+  if (!image || image.length > OCR_MAX_B64) throw new HttpsError('invalid-argument', 'image');
+  const mime = /^image\/(jpeg|png|webp)$/.test(data.mime) ? data.mime : 'image/jpeg';
+
+  // מגבלת שימוש יומית
+  const day = tzParts(new Date(), TZ).date;
+  const uref = fdb.doc('families/' + fid + '/ocr/usage');
+  const us = await uref.get();
+  const u = us.exists ? us.data() : {};
+  const used = u.day === day ? (u.n || 0) : 0;
+  if (used >= OCR_DAILY_LIMIT) throw new HttpsError('resource-exhausted', 'daily');
+  await uref.set({ day: day, n: used + 1 });
+
+  const ds = await fdb.doc('families/' + fid + '/ocr/dict').get();
+  const map = ds.exists ? (ds.data().map || {}) : {};
+  const hints = Array.isArray(data.hints) ? data.hints.map(String).slice(0, 150) : [];
+  const apiKey = d.apiKey || GEMINI_KEY.value();
+  try {
+    const r = await ocr.readList({
+      fetch: d.fetch, apiKey: apiKey, image: image, mime: mime, hints: hints, map: map,
+      models: process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL].concat(ocr.DEFAULT_MODELS) : ocr.DEFAULT_MODELS
+    });
+    return { items: r.items, model: r.model };
+  } catch (e) {
+    logger.warn('readList failed', e.kind, e.status, e.message);
+    if (e.kind === 'quota') throw new HttpsError('resource-exhausted', 'quota');
+    if (e.kind === 'key') throw new HttpsError('failed-precondition', 'key');
+    throw new HttpsError('unavailable', e.kind || 'upstream');
+  }
+}
+
+exports.readList = onCall({ secrets: [GEMINI_KEY], timeoutSeconds: 90, memory: '512MiB', maxInstances: 3 }, (req) => handleReadList(req));
+
+exports._test = { handleReadList,  tzParts, shouldRemind, summarize, runReminders, runWeeklyReset, push, handleMemberTest };
