@@ -1,8 +1,8 @@
 {
-  "version": 21,
+  "version": 22,
   "minApi": 1,
-  "sig": "4Z9vCKclNB/Cnf6Nc4Q33Wo+MWxILeuLAnTizEA3IeJEvWXXXb/dKNKQWjwMextNE25Gyl6MzKcjRpcVctvoOw==",
-  "sha256": "d0f37743599c5b600bcc6a3ee752d0a917a898d5df2a908a42e5299ba5fd50ad",
+  "sig": "lz01VpVmZpE/FK9hUtVjB45Ihlsoxm7yZfV9SA1jHTw6u945lUaxhzeOZb3EIMiTX4pkysofIOeKkuc4NiSJ0A==",
+  "sha256": "63af9af07ab8c7cbc6e823f5e115ddf2ddbfdaef7da5d0ac94a4e49b0253903b",
   "size": 166434,
-  "date": "2026-11-29T11:59:54.151Z"
+  "date": "2026-12-05T16:43:48.436Z"
 }
